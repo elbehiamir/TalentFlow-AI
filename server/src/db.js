@@ -29,9 +29,12 @@ export async function initializeDatabase(databasePool = pool) {
       email VARCHAR(254) NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       role VARCHAR(30) NOT NULL CHECK (role IN ('admin', 'recruiter', 'hiring_manager')),
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 
     CREATE TABLE IF NOT EXISTS auth_sessions (
       id UUID PRIMARY KEY,
