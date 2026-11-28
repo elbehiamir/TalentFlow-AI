@@ -47,12 +47,12 @@ export function createAuthRouter({ pool, secret, authenticate, passwordVerifier 
       }
 
       const result = await pool.query(
-        'SELECT id, email, password_hash, role FROM users WHERE email = $1',
+        'SELECT id, email, password_hash, role, is_active FROM users WHERE email = $1',
         [email]
       );
       const account = result.rows[0];
       const valid = await passwordVerifier(password, account?.password_hash ?? dummyPasswordHash);
-      if (!account || !valid) {
+      if (!account || account.is_active === false || !valid) {
         loginRateLimiter.recordFailure(req);
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
@@ -60,13 +60,28 @@ export function createAuthRouter({ pool, secret, authenticate, passwordVerifier 
       const now = Date.now();
       const sessionId = randomUUID();
       const token = createAccessToken(account, secret, now, sessionId);
-      await transaction(async client => {
+      const sessionCreated = await transaction(async client => {
+        // Serialize login against account deactivation: whichever operation locks the
+        // user row first completes first, so a racing login cannot create a session
+        // after deactivation has revoked the account's existing sessions.
+        const current = await client.query(
+          'SELECT id, is_active FROM users WHERE id = $1 FOR SHARE',
+          [account.id]
+        );
+        if (!current.rowCount || current.rows[0].is_active !== true) return false;
+
         await client.query(
           `INSERT INTO auth_sessions (id, user_id, expires_at) VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 second'))`,
           [sessionId, account.id, SESSION_TTL_SECONDS]
         );
         await activityLogger('login', 'auth', account.id, 'User signed in', account.id, client);
+        return true;
       }, pool);
+
+      if (!sessionCreated) {
+        loginRateLimiter.recordFailure(req);
+        return res.status(401).json({ error: 'Invalid email or password.' });
+      }
 
       loginRateLimiter.reset(req);
       res.cookie(SESSION_COOKIE_NAME, token, cookieOptions());
