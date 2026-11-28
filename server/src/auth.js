@@ -143,7 +143,8 @@ export function createAuthMiddleware(secret, pool) {
          WHERE s.id = $1
            AND s.user_id = $2
            AND s.revoked_at IS NULL
-           AND s.expires_at > NOW()`,
+           AND s.expires_at > NOW()
+           AND u.is_active = TRUE`,
         [claims.sessionId, claims.id]
       );
       const account = result.rows?.[0];
