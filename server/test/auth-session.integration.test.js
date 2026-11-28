@@ -10,16 +10,22 @@ const ACCOUNT = Object.freeze({
   id: 91,
   email: 'recruiter@example.com',
   password_hash: 'stubbed-test-hash',
-  role: 'recruiter'
+  role: 'recruiter',
+  is_active: true
 });
 
 test('login, session lookup and logout revoke only the current server-side session', async t => {
   const sessions = new Map();
   const pool = {
     async query(sql, values) {
-      if (sql.startsWith('SELECT id, email, password_hash, role FROM users')) {
+      if (sql.startsWith('SELECT id, email, password_hash, role, is_active FROM users')) {
         assert.deepEqual(values, [ACCOUNT.email]);
         return { rows: [ACCOUNT] };
+      }
+
+      if (sql.startsWith('SELECT id, is_active FROM users WHERE id = $1 FOR SHARE')) {
+        assert.deepEqual(values, [ACCOUNT.id]);
+        return { rowCount: 1, rows: [{ id: ACCOUNT.id, is_active: true }] };
       }
 
       if (sql.includes('INSERT INTO auth_sessions')) {
