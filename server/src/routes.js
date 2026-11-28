@@ -63,7 +63,7 @@ router.patch('/users/:id/status', requireRoles('admin'), async (req, res, next) 
 
     const outcome = await withTransaction(async client => {
       const current = await client.query(
-        'SELECT id, email, role, is_active FROM users WHERE id = $1 FOR UPDATE',
+        'SELECT id, email, role, is_active, created_at, updated_at FROM users WHERE id = $1 FOR UPDATE',
         [id]
       );
       if (!current.rowCount) return { notFound: true };
