@@ -42,6 +42,69 @@ router.post('/users', requireRoles('admin'), async (req, res, next) => {
   }
 });
 
+
+// Administrator-only workspace account management.
+router.get('/users', requireRoles('admin'), async (_req, res, next) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, email, role, is_active, created_at, updated_at FROM users ORDER BY role, email'
+    );
+    res.json({ users: result.rows });
+  } catch (error) { next(error); }
+});
+
+router.patch('/users/:id/status', requireRoles('admin'), async (req, res, next) => {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (id === null) return res.status(400).json({ error: 'Invalid user id.' });
+    if (typeof req.body?.isActive !== 'boolean') {
+      return res.status(400).json({ error: 'isActive must be a boolean.' });
+    }
+
+    const outcome = await withTransaction(async client => {
+      const current = await client.query(
+        'SELECT id, email, role, is_active FROM users WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (!current.rowCount) return { notFound: true };
+
+      const account = current.rows[0];
+      if (account.role === 'admin' && req.body.isActive === false) {
+        return { conflict: 'Administrator accounts cannot be deactivated through this endpoint.' };
+      }
+
+      const changed = account.is_active !== req.body.isActive;
+      const updated = changed
+        ? await client.query(
+          'UPDATE users SET is_active = $1, updated_at = NOW() WHERE id = $2 RETURNING id, email, role, is_active, created_at, updated_at',
+          [req.body.isActive, id]
+        )
+        : { rows: [{ ...account, created_at: account.created_at, updated_at: account.updated_at }] };
+
+      const revoked = req.body.isActive
+        ? { rowCount: 0 }
+        : await client.query(
+          'UPDATE auth_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL RETURNING id',
+          [id]
+        );
+
+      if (changed || revoked.rowCount > 0) {
+        const verb = req.body.isActive ? 'reactivated' : 'deactivated';
+        await logActivity('updated', 'user', id, `Workspace user ${verb}: ${account.email}`, req.user.id, client);
+      }
+
+      return {
+        user: updated.rows[0],
+        sessionsRevoked: revoked.rowCount
+      };
+    });
+
+    if (outcome.notFound) return res.status(404).json({ error: 'Workspace user not found.' });
+    if (outcome.conflict) return res.status(409).json({ error: outcome.conflict });
+    res.json({ user: outcome.user, sessionsRevoked: outcome.sessionsRevoked });
+  } catch (error) { next(error); }
+});
+
 // Preview only: compares structured skill lists without storing candidate data.
 router.post('/matching/preview', (req, res) => {
   const { candidateSkills, requiredSkills } = req.body ?? {};
