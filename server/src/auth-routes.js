@@ -47,12 +47,12 @@ export function createAuthRouter({ pool, secret, authenticate, passwordVerifier 
       }
 
       const result = await pool.query(
-        'SELECT id, email, password_hash, role FROM users WHERE email = $1',
+        'SELECT id, email, password_hash, role, is_active FROM users WHERE email = $1',
         [email]
       );
       const account = result.rows[0];
       const valid = await passwordVerifier(password, account?.password_hash ?? dummyPasswordHash);
-      if (!account || !valid) {
+      if (!account || account.is_active === false || !valid) {
         loginRateLimiter.recordFailure(req);
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
