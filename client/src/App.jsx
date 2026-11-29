@@ -3,9 +3,10 @@ import {
   Activity, ArrowUpRight, Bell, BriefcaseBusiness, CalendarDays, ChevronDown,
   CircleHelp, Download, FileText, Filter, LayoutDashboard, Menu, MoreHorizontal,
   Plus, Search, Settings, ShieldCheck, Sparkles, Users, X, Trash2, Pencil,
-  RefreshCw, UserRoundPlus, LogOut
+  RefreshCw, UserRoundPlus, LogOut, UserCog
 } from 'lucide-react';
 import { apiRequest } from './api.js';
+import AdminUsersPanel from './AdminUsersPanel.jsx';
 
 const STAGES = ['Applied', 'Screening', 'Review', 'Interview', 'Shortlisted', 'Offer', 'Hired', 'Rejected'];
 const emptyCandidate = { name: '', email: '', role: '', stage: 'Applied', score: 0, job_id: '' };
@@ -434,8 +435,12 @@ function App() {
     { label: 'Candidates', icon: Users },
     { label: 'Job openings', icon: BriefcaseBusiness },
     { label: 'CV analysis', icon: FileText },
-    { label: 'Activity', icon: Activity }
-  ].filter(item => item.label !== 'Activity' || user?.role !== 'hiring_manager');
+    { label: 'Activity', icon: Activity },
+    { label: 'Team', icon: UserCog }
+  ].filter(item =>
+    (item.label !== 'Activity' || user?.role !== 'hiring_manager') &&
+    (item.label !== 'Team' || user?.role === 'admin')
+  );
 
   const stageCounts = dashboard?.pipeline || [];
   const total = dashboard?.metrics?.totalCandidates ?? 0;
@@ -462,7 +467,7 @@ function App() {
     <main className="main-area">
       <header className="topbar"><button className="mobile-menu" onClick={() => setMenuOpen(true)}><Menu/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{active}</strong></div><div className="top-actions">{user.role !== 'hiring_manager' && <><button className="icon-button" aria-label="Activity notifications" onClick={() => setActive('Activity')}><Bell size={18}/>{activities.length > 0 && <i/>}</button><div className="top-divider"/></>}<div className="top-user">TF</div><button className="logout-button" onClick={logout} title="Sign out"><LogOut size={16}/><span>Sign out</span></button></div></header>
       <div className="content">
-        <section className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> LIVE DATABASE</div><h1>{active === 'Overview' ? 'Hiring overview' : active}</h1><p>{active === 'Overview' ? 'Your recruitment activity, updated from PostgreSQL.' : `Manage your ${active.toLowerCase()} workspace.`}</p></div><div className="welcome-actions"><button className="button secondary" onClick={exportCsv}><Download size={16}/> Export CSV</button>{canManage && ['Overview', 'Candidates'].includes(active) && <button className="button primary" onClick={() => openCandidate()}><Plus size={17}/>Add candidate</button>}{canManage && active === 'Job openings' && <button className="button primary" onClick={() => setModal('job')}><Plus size={17}/>Create job</button>}</div></section>
+        <section className="welcome-row"><div><div className="eyebrow"><span className="live-dot"/> LIVE DATABASE</div><h1>{active === 'Overview' ? 'Hiring overview' : active}</h1><p>{active === 'Overview' ? 'Your recruitment activity, updated from PostgreSQL.' : `Manage your ${active.toLowerCase()} workspace.`}</p></div><div className="welcome-actions">{['Overview', 'Candidates'].includes(active) && <button className="button secondary" onClick={exportCsv}><Download size={16}/> Export CSV</button>}{canManage && ['Overview', 'Candidates'].includes(active) && <button className="button primary" onClick={() => openCandidate()}><Plus size={17}/>Add candidate</button>}{canManage && active === 'Job openings' && <button className="button primary" onClick={() => setModal('job')}><Plus size={17}/>Create job</button>}</div></section>
 
         {error && <div className="error-banner"><strong>Database connection unavailable</strong><span>{error}</span><button className="button secondary" onClick={loadData}><RefreshCw size={14}/> Retry</button></div>}
         {loading && <div className="loading-line"><RefreshCw size={16}/> Loading data from database…</div>}
@@ -491,6 +496,8 @@ function App() {
         {active === 'Activity' && <section className="panel full-panel"><div className="panel-heading"><div><h2>Activity log</h2><p>Audit trail with role-aware security events and filters</p></div><button className="button secondary" onClick={loadActivity} disabled={activityLoading}><RefreshCw size={14}/> Refresh</button></div><div className="activity-filters" role="group" aria-label="Activity filters">{user?.role === 'admin' && <select aria-label="Filter by user" value={activityFilters.actorId} onChange={e=>setActivityFilters(current=>({...current,actorId:e.target.value}))}><option value="">All users</option>{activityActors.map(actor=><option key={actor.id} value={actor.id}>{actor.email}</option>)}</select>}<select aria-label="Filter by event type" value={activityFilters.entityType} onChange={e=>setActivityFilters(current=>({...current,entityType:e.target.value}))}><option value="">All event types</option><option value="candidate">Candidates</option><option value="job">Jobs</option>{user?.role === 'admin' && <><option value="user">Workspace users</option><option value="auth">Authentication</option></>}</select><select aria-label="Filter by action" value={activityFilters.action} onChange={e=>setActivityFilters(current=>({...current,action:e.target.value}))}><option value="">All actions</option><option value="created">Created</option><option value="updated">Updated</option><option value="deleted">Deleted</option>{user?.role === 'admin' && <><option value="login">Signed in</option><option value="logout">Signed out</option></>}</select><label className="activity-date-filter">From<input type="date" value={activityFilters.from} onChange={e=>setActivityFilters(current=>({...current,from:e.target.value}))}/></label><label className="activity-date-filter">To<input type="date" value={activityFilters.to} onChange={e=>setActivityFilters(current=>({...current,to:e.target.value}))}/></label><button className="button secondary activity-clear" onClick={()=>setActivityFilters({actorId:'',entityType:'',action:'',from:'',to:''})}>Clear filters</button></div>{activityError && <div className="error-banner" role="alert">{activityError}</div>}{activityLoading && <div className="loading-line">Loading activity…</div>}<div className="activity-list">{activityResults.map(item=><div className="activity-item" key={item.id}><span className="activity-icon"><Activity size={15}/></span><div><strong>{item.description}</strong><small>{item.entity_type} · {new Date(item.created_at).toLocaleString()} · {item.actor_email || 'Legacy / unknown actor'}</small></div><span className="activity-action">{item.action}</span></div>)}{!activityLoading && !activityResults.length && <p className="empty-state">No activity matches these filters.</p>}</div></section>}
 
         {active === 'CV analysis' && <CVAnalysisPanel canUpload={canManage}/>}
+
+        {active === 'Team' && user?.role === 'admin' && <AdminUsersPanel onNotify={notify}/>}
 
         {active === 'Settings' && <section className="panel full-panel feature-panel"><div className="feature-symbol"><Settings size={25}/></div><h2>Workspace settings</h2><p>La configuration de la base de données se fait côté serveur dans <code>server/.env</code>. Ne partage jamais ce fichier ni son mot de passe.</p><button className="button secondary" onClick={loadData}><RefreshCw size={14}/> Test database connection</button></section>}
 
