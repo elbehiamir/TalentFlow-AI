@@ -13,7 +13,7 @@ export function normalizeInviteInput(input = {}) {
     return { error: 'Password must contain between 12 and 128 characters.' };
   }
   if (!ALLOWED_INVITE_ROLES.has(role)) {
-    return { error: 'Choose recruiter or hiring manager.' };
+    return { error: 'Choose a supported workspace role: recruiter or hiring manager.' };
   }
 
   return { value: { email, password, role } };
