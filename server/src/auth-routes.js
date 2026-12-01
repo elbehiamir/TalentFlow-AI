@@ -72,7 +72,7 @@ export function createAuthRouter({ pool, secret, authenticate, passwordVerifier 
         const currentAccount = current.rows[0];
         const token = createAccessToken(currentAccount, secret, now, sessionId);
         await client.query(
-          \`INSERT INTO auth_sessions (id, user_id, expires_at) VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 second'))\`,
+          `INSERT INTO auth_sessions (id, user_id, expires_at) VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 second'))`,
           [sessionId, currentAccount.id, SESSION_TTL_SECONDS]
         );
         await activityLogger('login', 'auth', currentAccount.id, 'User signed in', currentAccount.id, client);
