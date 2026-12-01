@@ -145,3 +145,14 @@
 .admin-danger-confirm:disabled,.admin-status-button:disabled{opacity:.6;cursor:wait}
 @media(max-width:760px){.admin-users-grid{grid-template-columns:1fr}.admin-users-panel{padding:17px}}
 @media(max-width:520px){.admin-user-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.admin-user-metrics>div{padding:10px 8px}.admin-user-metrics strong{font-size:18px}.admin-users-heading{align-items:flex-start}.admin-users-toolbar{width:100%}.admin-users-toolbar .button{flex:1;justify-content:center}.admin-user-card{padding:13px}.admin-dialog{padding:18px}}
+
+
+/* Administrator workspace role changes */
+.admin-user-card-actions{justify-content:space-between;gap:8px;flex-wrap:wrap}
+.admin-role-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #e3e6ef;border-radius:7px;padding:8px 10px;background:#fff;color:#626d80;font-size:9px;font-weight:700;cursor:pointer}
+.admin-role-button:hover{border-color:#cfc8f4;background:#faf9ff;color:#6556c8}
+.admin-role-button:focus-visible{outline:3px solid #8c80e855;outline-offset:2px}
+.admin-role-select{display:grid;gap:7px;color:#5e687a;font-size:10px;font-weight:700}
+.admin-role-select select{width:100%;border:1px solid #e4e8ef;border-radius:8px;padding:11px 12px;background:#fff;color:#30394c;font:500 11px 'DM Sans',sans-serif;outline:none}
+.admin-role-select select:focus{border-color:#8c80e8;box-shadow:0 0 0 3px #8c80e81a}
+@media(max-width:520px){.admin-user-card-actions{align-items:stretch}.admin-user-card-actions>.admin-role-button,.admin-user-card-actions>.admin-status-button{flex:1}}
