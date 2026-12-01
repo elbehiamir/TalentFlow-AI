@@ -4,7 +4,7 @@ import {
   ShieldCheck, UserCog, UserPlus, X
 } from 'lucide-react';
 import { apiRequest } from './api.js';
-import { getRoleLabel, getUserInitials, normalizeInviteInput } from './admin-users-model.js';
+import { getRoleLabel, getUserInitials, normalizeInviteInput, normalizeRoleChangeInput } from './admin-users-model.js';
 
 const EMPTY_INVITE = { email: '', password: '', role: 'recruiter' };
 
