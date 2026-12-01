@@ -23,9 +23,12 @@ test('login, session lookup and logout revoke only the current server-side sessi
         return { rows: [ACCOUNT] };
       }
 
-      if (sql.startsWith('SELECT id, is_active FROM users WHERE id = $1 FOR SHARE')) {
+      if (sql.startsWith('SELECT id, email, role, is_active FROM users WHERE id = $1 FOR SHARE')) {
         assert.deepEqual(values, [ACCOUNT.id]);
-        return { rowCount: 1, rows: [{ id: ACCOUNT.id, is_active: true }] };
+        return {
+          rowCount: 1,
+          rows: [{ id: ACCOUNT.id, email: ACCOUNT.email, role: ACCOUNT.role, is_active: true }]
+        };
       }
 
       if (sql.includes('INSERT INTO auth_sessions')) {
