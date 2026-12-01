@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2, Clock3, LockKeyhole, Mail, Plus, Power, RefreshCw,
-  ShieldCheck, UserPlus, X
+  ShieldCheck, UserCog, UserPlus, X
 } from 'lucide-react';
 import { apiRequest } from './api.js';
 import { getRoleLabel, getUserInitials, normalizeInviteInput } from './admin-users-model.js';
@@ -46,6 +46,10 @@ export default function AdminUsersPanel({ onNotify = () => {} }) {
   const [pendingUser, setPendingUser] = useState(null);
   const [statusBusy, setStatusBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [pendingRoleUser, setPendingRoleUser] = useState(null);
+  const [nextRole, setNextRole] = useState('recruiter');
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleError, setRoleError] = useState('');
 
   const loadUsers = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -113,6 +117,40 @@ export default function AdminUsersPanel({ onNotify = () => {} }) {
       setActionError(error.message || 'Unable to update this account.');
     } finally {
       setStatusBusy(false);
+    }
+  };
+
+  const confirmRoleChange = async () => {
+    if (!pendingRoleUser) return;
+    setRoleError('');
+    const parsed = normalizeRoleChangeInput(nextRole);
+    if (parsed.error) {
+      setRoleError(parsed.error);
+      return;
+    }
+    if (parsed.value === pendingRoleUser.role) {
+      setRoleError('Choose a different role before confirming.');
+      return;
+    }
+
+    setRoleBusy(true);
+    try {
+      const result = await apiRequest('/users/' + pendingRoleUser.id + '/role', {
+        method: 'PATCH',
+        body: JSON.stringify({ role: parsed.value })
+      });
+      setUsers(current => current.map(user =>
+        user.id === result.user.id ? { ...user, ...result.user } : user
+      ));
+      setPendingRoleUser(null);
+      onNotify(
+        'Role changed to ' + getRoleLabel(result.user.role) + '. ' +
+        result.sessionsRevoked + ' active session(s) revoked; a fresh sign-in is required.'
+      );
+    } catch (error) {
+      setRoleError(error.message || 'Unable to change this account role.');
+    } finally {
+      setRoleBusy(false);
     }
   };
 
@@ -184,17 +222,30 @@ export default function AdminUsersPanel({ onNotify = () => {} }) {
                   {account.role === 'admin' ? (
                     <span className="admin-protected-note"><LockKeyhole size={13}/> Administrator access is protected</span>
                   ) : (
-                    <button
-                      className={account.is_active ? 'admin-status-button deactivate' : 'admin-status-button activate'}
-                      type="button"
-                      onClick={() => {
-                        setActionError('');
-                        setPendingUser(account);
-                      }}
-                    >
-                      {account.is_active ? <Power size={14}/> : <CheckCircle2 size={14}/>}
-                      {account.is_active ? 'Deactivate account' : 'Activate account'}
-                    </button>
+                    <>
+                      <button
+                        className="admin-role-button"
+                        type="button"
+                        onClick={() => {
+                          setRoleError('');
+                          setPendingRoleUser(account);
+                          setNextRole(account.role === 'recruiter' ? 'hiring_manager' : 'recruiter');
+                        }}
+                      >
+                        <UserCog size={14}/> Change role
+                      </button>
+                      <button
+                        className={account.is_active ? 'admin-status-button deactivate' : 'admin-status-button activate'}
+                        type="button"
+                        onClick={() => {
+                          setActionError('');
+                          setPendingUser(account);
+                        }}
+                      >
+                        {account.is_active ? <Power size={14}/> : <CheckCircle2 size={14}/>}
+                        {account.is_active ? 'Deactivate account' : 'Activate account'}
+                      </button>
+                    </>
                   )}
                 </div>
               </article>
@@ -295,6 +346,44 @@ export default function AdminUsersPanel({ onNotify = () => {} }) {
                 disabled={statusBusy}
               >
                 {statusBusy ? 'Updating…' : pendingUser.is_active ? 'Deactivate account' : 'Activate account'}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {pendingRoleUser && (
+        <Dialog
+          title="Change workspace role?"
+          onClose={() => {
+            if (!roleBusy) {
+              setPendingRoleUser(null);
+              setRoleError('');
+            }
+          }}
+        >
+          <div className="admin-confirm-content">
+            <div className="admin-confirm-icon"><UserCog size={19}/></div>
+            <p>
+              Update access for <strong>{pendingRoleUser.email}</strong>. Current role: <strong>{getRoleLabel(pendingRoleUser.role)}</strong>.
+            </p>
+            <label className="admin-role-select" htmlFor="admin-next-role">
+              New role
+              <select
+                id="admin-next-role"
+                value={nextRole}
+                onChange={event => setNextRole(event.target.value)}
+              >
+                <option value="recruiter">Recruiter — manage candidates and jobs</option>
+                <option value="hiring_manager">Hiring manager — read-only access</option>
+              </select>
+            </label>
+            <p className="admin-dialog-note"><LockKeyhole size={14}/> Changing a role revokes every active session. The member must sign in again to receive the updated permissions.</p>
+            {roleError && <div className="auth-error" role="alert">{roleError}</div>}
+            <div className="form-actions">
+              <button className="button secondary" type="button" onClick={() => setPendingRoleUser(null)} disabled={roleBusy}>Cancel</button>
+              <button className="button primary" type="button" onClick={confirmRoleChange} disabled={roleBusy || nextRole === pendingRoleUser.role}>
+                {roleBusy ? 'Updating…' : 'Confirm role change'}
               </button>
             </div>
           </div>
