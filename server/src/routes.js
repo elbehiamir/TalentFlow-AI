@@ -105,6 +105,56 @@ router.patch('/users/:id/status', requireRoles('admin'), async (req, res, next) 
   } catch (error) { next(error); }
 });
 
+router.patch('/users/:id/role', requireRoles('admin'), async (req, res, next) => {
+  try {
+    const id = parsePositiveId(req.params.id);
+    if (id === null) return res.status(400).json({ error: 'Invalid user id.' });
+    const role = req.body?.role;
+    if (!['recruiter', 'hiring_manager'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be recruiter or hiring_manager.' });
+    }
+
+    const outcome = await withTransaction(async client => {
+      const current = await client.query(
+        'SELECT id, email, role, is_active, created_at, updated_at FROM users WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (!current.rowCount) return { notFound: true };
+
+      const account = current.rows[0];
+      if (account.role === 'admin') {
+        return { conflict: 'Administrator roles cannot be changed through this endpoint.' };
+      }
+      if (account.role === role) {
+        return { user: account, sessionsRevoked: 0 };
+      }
+
+      const updated = await client.query(
+        'UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2 RETURNING id, email, role, is_active, created_at, updated_at',
+        [role, id]
+      );
+      const revoked = await client.query(
+        'UPDATE auth_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL RETURNING id',
+        [id]
+      );
+      await logActivity(
+        'updated',
+        'user',
+        id,
+        'Workspace user role changed: ' + account.email + ' (' + account.role + ' -> ' + role + ')',
+        req.user.id,
+        client
+      );
+
+      return { user: updated.rows[0], sessionsRevoked: revoked.rowCount };
+    });
+
+    if (outcome.notFound) return res.status(404).json({ error: 'Workspace user not found.' });
+    if (outcome.conflict) return res.status(409).json({ error: outcome.conflict });
+    res.json({ user: outcome.user, sessionsRevoked: outcome.sessionsRevoked });
+  } catch (error) { next(error); }
+});
+
 // Preview only: compares structured skill lists without storing candidate data.
 router.post('/matching/preview', (req, res) => {
   const { candidateSkills, requiredSkills } = req.body ?? {};
