@@ -86,13 +86,14 @@ test('PostgreSQL admin user management lists accounts and revokes sessions on de
     return { response, payload };
   }
 
-  async function signIn(email, password, expectedStatus = 200) {
+  async function signIn(email, password, expectedStatus = 200, expectedRole) {
     const { response, payload } = await request('/auth/login', {
       method: 'POST',
       body: { email, password }
     });
     assert.equal(response.status, expectedStatus, JSON.stringify(payload));
     if (expectedStatus !== 200) return null;
+    if (expectedRole) assert.equal(payload.user.role, expectedRole);
     const match = (response.headers.get('set-cookie') ?? '').match(/^talentflow_session=([^;]+)/);
     assert.ok(match, 'successful login should issue a session cookie');
     return 'talentflow_session=' + match[1];
@@ -122,6 +123,7 @@ test('PostgreSQL admin user management lists accounts and revokes sessions on de
   const recruiterCookieOne = await signIn(recruiterEmail, RECRUITER_PASSWORD);
   const recruiterCookieTwo = await signIn(recruiterEmail, RECRUITER_PASSWORD);
   const managerCookie = await signIn(managerEmail, MANAGER_PASSWORD);
+  const managerCookieTwo = await signIn(managerEmail, MANAGER_PASSWORD);
 
   const anonymousList = await request('/users');
   assert.equal(anonymousList.response.status, 401);
@@ -135,6 +137,24 @@ test('PostgreSQL admin user management lists accounts and revokes sessions on de
   assert.equal(adminList.payload.users.length, 3);
   assert.ok(adminList.payload.users.every(user => user.is_active === true));
   assert.ok(adminList.payload.users.every(user => !Object.hasOwn(user, 'password_hash')));
+  const adminId = adminList.payload.users.find(user => user.role === 'admin').id;
+
+  const invalidRoleId = await request('/users/not-a-number/role', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'recruiter' }
+  });
+  assert.equal(invalidRoleId.response.status, 400);
+  const invalidRole = await request('/users/' + managerId + '/role', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'admin' }
+  });
+  assert.equal(invalidRole.response.status, 400);
+  const missingRoleUser = await request('/users/999999/role', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'recruiter' }
+  });
+  assert.equal(missingRoleUser.response.status, 404);
+  const protectedAdminRole = await request('/users/' + adminId + '/role', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'recruiter' }
+  });
+  assert.equal(protectedAdminRole.response.status, 409, 'administrator roles cannot be changed');
 
   const invalidId = await request('/users/not-a-number/status', {
     method: 'PATCH', cookie: adminCookie, body: { isActive: false }
@@ -153,6 +173,14 @@ test('PostgreSQL admin user management lists accounts and revokes sessions on de
     method: 'PATCH', cookie: recruiterCookieOne, body: { isActive: false }
   });
   assert.equal(adminDeactivation.response.status, 403, 'recruiters cannot manage workspace accounts');
+  const recruiterRoleChange = await request('/users/' + managerId + '/role', {
+    method: 'PATCH', cookie: recruiterCookieOne, body: { role: 'recruiter' }
+  });
+  assert.equal(recruiterRoleChange.response.status, 403, 'recruiters cannot change workspace roles');
+  const managerRoleChange = await request('/users/' + managerId + '/role', {
+    method: 'PATCH', cookie: managerCookie, body: { role: 'recruiter' }
+  });
+  assert.equal(managerRoleChange.response.status, 403, 'hiring managers cannot change workspace roles');
 
   const selfDeactivation = await request('/users/' + adminList.payload.users.find(user => user.role === 'admin').id + '/status', {
     method: 'PATCH', cookie: adminCookie, body: { isActive: false }
@@ -197,13 +225,48 @@ test('PostgreSQL admin user management lists accounts and revokes sessions on de
   const oldSessionStillRejected = await request('/auth/me', { cookie: recruiterCookieOne });
   assert.equal(oldSessionStillRejected.response.status, 401, 'reactivation must not revive revoked sessions');
 
-  const managerSessionWorks = await request('/auth/me', { cookie: managerCookie });
+  const managerPromotedToRecruiter = await request('/users/' + managerId + '/role', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'recruiter' }
+  });
+  assert.equal(managerPromotedToRecruiter.response.status, 200);
+  assert.equal(managerPromotedToRecruiter.payload.user.role, 'recruiter');
+  assert.equal(managerPromotedToRecruiter.payload.sessionsRevoked, 2);
+
+  for (const cookie of [managerCookie, managerCookieTwo]) {
+    const rejected = await request('/auth/me', { cookie });
+    assert.equal(rejected.response.status, 401, 'role changes must revoke every existing session');
+  }
+
+  const unchangedRole = await request('/users/' + managerId + '/role', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'recruiter' }
+  });
+  assert.equal(unchangedRole.response.status, 200);
+  assert.equal(unchangedRole.payload.sessionsRevoked, 0, 'a no-op role update must not revoke sessions');
+
+  const recruiterRoleCookie = await signIn(managerEmail, MANAGER_PASSWORD, 200, 'recruiter');
+  const recruiterRoleMe = await request('/auth/me', { cookie: recruiterRoleCookie });
+  assert.equal(recruiterRoleMe.response.status, 200);
+  assert.equal(recruiterRoleMe.payload.user.role, 'recruiter');
+
+  const managerRoleRestored = await request('/users/' + managerId + '/role', {
+    method: 'PATCH', cookie: adminCookie, body: { role: 'hiring_manager' }
+  });
+  assert.equal(managerRoleRestored.response.status, 200);
+  assert.equal(managerRoleRestored.payload.user.role, 'hiring_manager');
+  assert.equal(managerRoleRestored.payload.sessionsRevoked, 1);
+  const changedRoleSessionRejected = await request('/auth/me', { cookie: recruiterRoleCookie });
+  assert.equal(changedRoleSessionRejected.response.status, 401);
+
+  const managerAfterRoleChangeCookie = await signIn(managerEmail, MANAGER_PASSWORD, 200, 'hiring_manager');
+  const managerSessionWorks = await request('/auth/me', { cookie: managerAfterRoleChangeCookie });
   assert.equal(managerSessionWorks.response.status, 200);
+  assert.equal(managerSessionWorks.payload.user.role, 'hiring_manager');
 
   const audit = await request('/activity?entityType=user&action=updated', { cookie: adminCookie });
   assert.equal(audit.response.status, 200);
-  assert.equal(audit.payload.activities.length, 2);
+  assert.equal(audit.payload.activities.length, 4);
   assert.ok(audit.payload.activities.every(activity => activity.actor_email === ADMIN.email));
+  assert.equal(audit.payload.activities.filter(activity => activity.description.includes('role changed')).length, 2);
   assert.match(audit.payload.activities.find(activity => activity.description.includes('deactivated')).description, /deactivated/);
   assert.match(audit.payload.activities.find(activity => activity.description.includes('reactivated')).description, /reactivated/);
 });
