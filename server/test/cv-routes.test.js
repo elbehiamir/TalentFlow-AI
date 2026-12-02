@@ -125,14 +125,23 @@ test('rejects uploads larger than the configured memory limit', async t => {
   assert.equal(result.response.status, 413);
 });
 
-test('maps preview validation errors to their intended HTTP status', async t => {
+test('maps preview validation errors and releases capacity after a parser failure', async t => {
+  let previewCalls = 0;
   const url = await startTestServer(t, async () => {
-    throw new CvPreviewError('The PDF is not supported.', 422);
-  });
+    previewCalls += 1;
+    if (previewCalls === 1) {
+      throw new CvPreviewError('The PDF is not supported.', 422);
+    }
+    return { persisted: false };
+  }, { maxConcurrentPreviews: 1 });
 
   const result = await post(url);
   assert.equal(result.response.status, 422);
   assert.equal(result.payload.error, 'The PDF is not supported.');
+
+  const afterFailure = await post(url);
+  assert.equal(afterFailure.response.status, 200);
+  assert.equal(previewCalls, 2);
 });
 
 test('bounds concurrent previews before buffering and releases capacity after parsing', async t => {
