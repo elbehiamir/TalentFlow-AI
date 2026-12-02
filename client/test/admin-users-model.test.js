@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getRoleLabel, getUserInitials, normalizeInviteInput } from '../src/admin-users-model.js';
+import { getRoleLabel, getUserInitials, normalizeInviteInput, normalizeRoleChangeInput } from '../src/admin-users-model.js';
 
 test('normalizes an invite email without altering the password', () => {
   const result = normalizeInviteInput({
@@ -44,6 +44,13 @@ test('enforces the same password length boundaries as the API', () => {
     password: 'x'.repeat(129),
     role: 'hiring_manager'
   }).error, /12 and 128/);
+});
+
+test('accepts only recruiter and hiring-manager role changes', () => {
+  assert.deepEqual(normalizeRoleChangeInput('recruiter'), { value: 'recruiter' });
+  assert.deepEqual(normalizeRoleChangeInput('hiring_manager'), { value: 'hiring_manager' });
+  assert.match(normalizeRoleChangeInput('admin').error, /recruiter or hiring manager/i);
+  assert.match(normalizeRoleChangeInput('unknown').error, /recruiter or hiring manager/i);
 });
 
 test('derives stable initials from an email local part', () => {

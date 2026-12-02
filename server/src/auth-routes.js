@@ -59,23 +59,24 @@ export function createAuthRouter({ pool, secret, authenticate, passwordVerifier 
 
       const now = Date.now();
       const sessionId = randomUUID();
-      const token = createAccessToken(account, secret, now, sessionId);
       const sessionCreated = await transaction(async client => {
-        // Serialize login against account deactivation: whichever operation locks the
-        // user row first completes first, so a racing login cannot create a session
-        // after deactivation has revoked the account's existing sessions.
+        // Serialize login against deactivation and role changes. If login locks first,
+        // a later account change waits and revokes this session. If the account change
+        // locks first, login reads the new role before issuing a session.
         const current = await client.query(
-          'SELECT id, is_active FROM users WHERE id = $1 FOR SHARE',
+          'SELECT id, email, role, is_active FROM users WHERE id = $1 FOR SHARE',
           [account.id]
         );
-        if (!current.rowCount || current.rows[0].is_active !== true) return false;
+        if (!current.rowCount || current.rows[0].is_active !== true) return null;
 
+        const currentAccount = current.rows[0];
+        const token = createAccessToken(currentAccount, secret, now, sessionId);
         await client.query(
           `INSERT INTO auth_sessions (id, user_id, expires_at) VALUES ($1, $2, NOW() + ($3 * INTERVAL '1 second'))`,
-          [sessionId, account.id, SESSION_TTL_SECONDS]
+          [sessionId, currentAccount.id, SESSION_TTL_SECONDS]
         );
-        await activityLogger('login', 'auth', account.id, 'User signed in', account.id, client);
-        return true;
+        await activityLogger('login', 'auth', currentAccount.id, 'User signed in', currentAccount.id, client);
+        return { account: currentAccount, token };
       }, pool);
 
       if (!sessionCreated) {
@@ -84,9 +85,13 @@ export function createAuthRouter({ pool, secret, authenticate, passwordVerifier 
       }
 
       loginRateLimiter.reset(req);
-      res.cookie(SESSION_COOKIE_NAME, token, cookieOptions());
+      res.cookie(SESSION_COOKIE_NAME, sessionCreated.token, cookieOptions());
       res.json({
-        user: { id: account.id, email: account.email, role: account.role }
+        user: {
+          id: sessionCreated.account.id,
+          email: sessionCreated.account.email,
+          role: sessionCreated.account.role
+        }
       });
     } catch (error) {
       next(error);

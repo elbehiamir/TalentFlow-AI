@@ -19,6 +19,13 @@ export function normalizeInviteInput(input = {}) {
   return { value: { email, password, role } };
 }
 
+export function normalizeRoleChangeInput(role) {
+  if (!ALLOWED_INVITE_ROLES.has(role)) {
+    return { error: 'Choose a supported workspace role: recruiter or hiring manager.' };
+  }
+  return { value: role };
+}
+
 export function getUserInitials(email) {
   const localPart = typeof email === 'string' ? email.split('@')[0] || '' : '';
   const parts = localPart.split(/[._+-]+/).filter(Boolean);
