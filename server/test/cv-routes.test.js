@@ -14,14 +14,14 @@ async function startTestServer(t, preview = async () => ({
   requiresOcr: false,
   reviewRequired: true,
   persisted: false
-})) {
+}), options = {}) {
   const app = express();
   app.use((req, _res, next) => {
     const role = req.get('x-test-role');
     if (role) req.user = { id: 1, role };
     next();
   });
-  app.use('/api/cv', createCvRouter({ preview }));
+  app.use('/api/cv', createCvRouter({ preview, ...options }));
 
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -125,12 +125,81 @@ test('rejects uploads larger than the configured memory limit', async t => {
   assert.equal(result.response.status, 413);
 });
 
-test('maps preview validation errors to their intended HTTP status', async t => {
+test('maps preview validation errors and releases capacity after a parser failure', async t => {
+  let previewCalls = 0;
   const url = await startTestServer(t, async () => {
-    throw new CvPreviewError('The PDF is not supported.', 422);
-  });
+    previewCalls += 1;
+    if (previewCalls === 1) {
+      throw new CvPreviewError('The PDF is not supported.', 422);
+    }
+    return { persisted: false };
+  }, { maxConcurrentPreviews: 1 });
 
   const result = await post(url);
   assert.equal(result.response.status, 422);
   assert.equal(result.payload.error, 'The PDF is not supported.');
+
+  const afterFailure = await post(url);
+  assert.equal(afterFailure.response.status, 200);
+  assert.equal(previewCalls, 2);
+});
+
+test('bounds concurrent previews before buffering and releases capacity after parsing', async t => {
+  let releaseFirstPreview;
+  let markFirstStarted;
+  const firstStarted = new Promise(resolve => { markFirstStarted = resolve; });
+  const firstPreviewGate = new Promise(resolve => { releaseFirstPreview = resolve; });
+  let previewCalls = 0;
+
+  const url = await startTestServer(t, async () => {
+    previewCalls += 1;
+    if (previewCalls === 1) {
+      markFirstStarted();
+      await firstPreviewGate;
+    }
+    return { text: 'Synthetic CV', persisted: false };
+  }, { maxConcurrentPreviews: 1 });
+
+  const firstRequest = post(url);
+  await firstStarted;
+
+  const rejected = await post(url);
+  assert.equal(rejected.response.status, 503);
+  assert.equal(rejected.response.headers.get('retry-after'), '5');
+  assert.match(rejected.payload.error, /capacity is temporarily full/i);
+  assert.equal(previewCalls, 1, 'the rejected request must not reach the parser');
+
+  releaseFirstPreview();
+  const first = await firstRequest;
+  assert.equal(first.response.status, 200);
+
+  const afterRelease = await post(url);
+  assert.equal(afterRelease.response.status, 200);
+  assert.equal(previewCalls, 2, 'capacity should be available after parsing completes');
+});
+
+test('authorization failures do not consume preview capacity', async t => {
+  const url = await startTestServer(t, async () => ({ persisted: false }), {
+    maxConcurrentPreviews: 1
+  });
+
+  const unauthenticated = await post(url, { role: null });
+  assert.equal(unauthenticated.response.status, 401);
+
+  const authorized = await post(url);
+  assert.equal(authorized.response.status, 200);
+});
+
+test('invalid multipart uploads release preview capacity', async t => {
+  const url = await startTestServer(t, async () => ({ persisted: false }), {
+    maxConcurrentPreviews: 1
+  });
+
+  const invalid = await post(url, {
+    form: makeForm({ contentType: 'text/plain' })
+  });
+  assert.equal(invalid.response.status, 415);
+
+  const valid = await post(url);
+  assert.equal(valid.response.status, 200);
 });
