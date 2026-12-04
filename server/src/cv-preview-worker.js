@@ -17,6 +17,7 @@ function normalizeExtractedText(value) {
 }
 
 let parser;
+let response;
 try {
   const buffer = Buffer.from(workerData.buffer, 'base64');
   parser = new PDFParse({ data: new Uint8Array(buffer) });
@@ -33,7 +34,7 @@ try {
   if (text.length > MAX_CV_TEXT_CHARS) {
     throw Object.assign(new Error('The extracted text is too large to preview.'), { status: 413 });
   }
-  parentPort.postMessage({
+  response = {
     ok: true,
     result: {
       pageCount,
@@ -44,15 +45,16 @@ try {
       reviewRequired: true,
       persisted: false
     }
-  });
+  };
 } catch (error) {
-  parentPort.postMessage({
+  response = {
     ok: false,
     error: {
       message: error?.status ? error.message : 'The PDF could not be read. Use an unencrypted, text-based PDF.',
       status: Number.isInteger(error?.status) ? error.status : 422
     }
-  });
+  };
 } finally {
   try { await parser?.destroy?.(); } catch { /* Worker teardown is the final isolation boundary. */ }
 }
+parentPort.postMessage(response);
