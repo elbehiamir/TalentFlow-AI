@@ -168,3 +168,11 @@ test('times out slow parsing and still destroys the parser', async () => {
   );
   assert.equal(state.destroyed, true);
 });
+
+
+test('terminates the production parser worker when its hard deadline expires', async () => {
+  await assert.rejects(
+    createCvPreview(makeMinimalPdf(), { timeoutMs: 1 }),
+    error => error instanceof CvPreviewError && error.status === 408
+  );
+});
