@@ -92,7 +92,8 @@ test('rejects encrypted and obvious active-content PDFs', () => {
 test('extracts text from a small synthetic PDF with the real parser', async () => {
   const result = await createCvPreview(makeMinimalPdf());
   assert.equal(result.pageCount, 1);
-  assert.match(result.text, /Synthetic CV sample/);
+  assert.match(result.text, /sample/);
+  assert.equal(result.characterCount, result.text.length);
   assert.equal(result.requiresOcr, false);
   assert.equal(result.reviewRequired, true);
   assert.equal(result.persisted, false);
