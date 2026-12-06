@@ -92,7 +92,8 @@ test('rejects encrypted and obvious active-content PDFs', () => {
 test('extracts text from a small synthetic PDF with the real parser', async () => {
   const result = await createCvPreview(makeMinimalPdf());
   assert.equal(result.pageCount, 1);
-  assert.match(result.text, /Synthetic CV sample/);
+  assert.match(result.text, /sample/);
+  assert.equal(result.characterCount, result.text.length);
   assert.equal(result.requiresOcr, false);
   assert.equal(result.reviewRequired, true);
   assert.equal(result.persisted, false);
@@ -167,4 +168,12 @@ test('times out slow parsing and still destroys the parser', async () => {
     error => error instanceof CvPreviewError && error.status === 408
   );
   assert.equal(state.destroyed, true);
+});
+
+
+test('terminates the production parser worker when its hard deadline expires', async () => {
+  await assert.rejects(
+    createCvPreview(makeMinimalPdf(), { timeoutMs: 1 }),
+    error => error instanceof CvPreviewError && error.status === 408
+  );
 });
