@@ -70,7 +70,14 @@ export async function createCvPreview(buffer, {
   if (Parser === null) {
     const { Worker } = await import('node:worker_threads');
     const worker = new Worker(new URL('./cv-preview-worker.js', import.meta.url), {
-      workerData: { buffer: buffer.toString('base64') }
+      workerData: { buffer: buffer.toString('base64') },
+      // Bound each disposable parser's V8 heap independently. This is a
+      // per-worker ceiling, not a substitute for container/process limits.
+      resourceLimits: {
+        maxOldGenerationSizeMb: 128,
+        maxYoungGenerationSizeMb: 32,
+        stackSizeMb: 4
+      }
     });
 
     return await new Promise((resolve, reject) => {
