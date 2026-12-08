@@ -69,8 +69,12 @@ export async function createCvPreview(buffer, {
   // worker itself, rather than merely racing a Promise while parsing continues.
   if (Parser === null) {
     const { Worker } = await import('node:worker_threads');
+    // Transfer a bounded copy instead of base64-encoding the upload. This avoids
+    // the extra ~33% payload expansion and structured-clone duplication.
+    const transferableBuffer = Uint8Array.from(buffer);
     const worker = new Worker(new URL('./cv-preview-worker.js', import.meta.url), {
-      workerData: { buffer: buffer.toString('base64') },
+      workerData: { buffer: transferableBuffer.buffer },
+      transferList: [transferableBuffer.buffer],
       // Bound each disposable parser's V8 heap independently. This is a
       // per-worker ceiling, not a substitute for container/process limits.
       resourceLimits: {
