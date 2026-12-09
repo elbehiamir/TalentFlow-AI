@@ -19,8 +19,10 @@ function normalizeExtractedText(value) {
 let parser;
 let response;
 try {
-  const buffer = Buffer.from(workerData.buffer, 'base64');
-  parser = new PDFParse({ data: new Uint8Array(buffer) });
+  if (!(workerData.buffer instanceof ArrayBuffer)) {
+    throw Object.assign(new Error('Invalid PDF worker payload.'), { status: 422 });
+  }
+  parser = new PDFParse({ data: new Uint8Array(workerData.buffer) });
   const info = await parser.getInfo();
   const pageCount = Number(info?.total);
   if (!Number.isInteger(pageCount) || pageCount < 1) {
