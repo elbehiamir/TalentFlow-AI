@@ -46,18 +46,22 @@ function createPreviewConcurrencyGuard(maxConcurrentPreviews) {
 
     activePreviews += 1;
     let released = false;
+    let onAborted;
     const release = () => {
       if (released) return;
       released = true;
       activePreviews -= 1;
-      req.off('aborted', release);
+      if (onAborted) req.off('aborted', onAborted);
     };
 
-    // Keep the slot while parsing continues, even if the client disconnects after
-    // upload. An interrupted upload releases immediately; all other paths release
-    // after Multer or the preview service finishes.
+    // An aborted, incomplete request is still uploading and can release its slot.
+    // Once the complete body has arrived, keep the slot until parsing settles:
+    // disconnecting the client must not let background work bypass the cap.
     req.releaseCvPreviewSlot = release;
-    req.once('aborted', release);
+    onAborted = () => {
+      if (!req.complete) release();
+    };
+    req.once('aborted', onAborted);
     next();
   };
 }
