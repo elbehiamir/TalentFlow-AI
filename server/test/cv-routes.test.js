@@ -203,3 +203,35 @@ test('invalid multipart uploads release preview capacity', async t => {
   const valid = await post(url);
   assert.equal(valid.response.status, 200);
 });
+
+
+test('keeps preview capacity reserved when the client disconnects after upload', async t => {
+  let releasePreview;
+  let markStarted;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const gate = new Promise(resolve => { releasePreview = resolve; });
+  const url = await startTestServer(t, async () => {
+    markStarted();
+    await gate;
+    return { persisted: false };
+  }, { maxConcurrentPreviews: 1 });
+
+  const controller = new AbortController();
+  const firstRequest = fetch(url, {
+    method: 'POST',
+    headers: { 'x-test-role': 'recruiter' },
+    body: makeForm(),
+    signal: controller.signal
+  });
+  await started;
+  controller.abort();
+  await assert.rejects(firstRequest, error => error.name === 'AbortError');
+
+  const whileParsing = await post(url);
+  assert.equal(whileParsing.response.status, 503,
+    'a disconnected client must not release capacity while parsing is still running');
+
+  releasePreview();
+  const afterParsing = await post(url);
+  assert.equal(afterParsing.response.status, 200);
+});
