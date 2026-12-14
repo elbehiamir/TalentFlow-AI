@@ -81,7 +81,12 @@ test('rejects files larger than the upload limit', () => {
 });
 
 test('rejects encrypted and obvious active-content PDFs', () => {
-  for (const marker of ['/Encrypt', '/JavaScript', '/EmbeddedFile']) {
+  // These markers cover PDF actions, automatic triggers, embedded payloads,
+  // rich media and XFA forms. This is a heuristic deny-list, not sanitization.
+  for (const marker of [
+    '/Encrypt', '/JavaScript', '/JS', '/Launch', '/EmbeddedFile',
+    '/EmbeddedFiles', '/RichMedia', '/OpenAction', '/AA', '/XFA'
+  ]) {
     assert.throws(
       () => validatePdfBuffer(makeMinimalPdf('(' + marker + ') Tj')),
       error => error instanceof CvPreviewError && error.status === 422
