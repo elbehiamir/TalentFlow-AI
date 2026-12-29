@@ -8,6 +8,8 @@ on:
 
 jobs:
   verify:
+    # Prevent a stuck test process from consuming GitHub's full default job window.
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     services:
       postgres:
