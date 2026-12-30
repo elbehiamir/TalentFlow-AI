@@ -22,6 +22,7 @@ test('PostgreSQL persists, reloads, revokes, expires and cleans authentication s
   const schema = 'talentflow_test_' + randomUUID().replaceAll('-', '');
   let schemaCreated = false;
   let appPool;
+  let modulePool;
   let server;
 
   t.after(async () => {
@@ -32,6 +33,7 @@ test('PostgreSQL persists, reloads, revokes, expires and cleans authentication s
       });
     }
     if (appPool) await appPool.end();
+    if (modulePool) await modulePool.end();
     if (schemaCreated) {
       await adminPool.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
     }
@@ -48,8 +50,9 @@ test('PostgreSQL persists, reloads, revokes, expires and cleans authentication s
   // db.js validates DATABASE_URL during module initialization; keep this test isolated
   // from the developer's normal application database.
   process.env.DATABASE_URL = databaseUrl;
-  const { initializeDatabase } = await import('../src/db.js');
-  await initializeDatabase(appPool);
+  const database = await import('../src/db.js');
+  modulePool = database.pool;
+  await database.initializeDatabase(appPool);
 
   assert.equal(await bootstrapAdmin(appPool, ADMIN_EMAIL, ADMIN_PASSWORD), true);
 
