@@ -20,7 +20,8 @@ const RECRUITER_PASSWORD = 'Recruiter-test-password-2026';
 const MANAGER_PASSWORD = 'Manager-test-password-2026';
 
 test('PostgreSQL recruitment API persists CRUD and enforces role permissions', {
-  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false
+  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false,
+  timeout: 120_000
 }, async t => {
   const adminPool = new Pool({ connectionString: databaseUrl });
   const schema = 'talentflow_recruitment_' + randomUUID().replaceAll('-', '');
