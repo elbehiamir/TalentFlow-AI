@@ -16,7 +16,8 @@ const ADMIN_EMAIL = 'admin@talentflow.test';
 const ADMIN_PASSWORD = 'Integration-admin-password-2026';
 
 test('PostgreSQL persists, reloads, revokes, expires and cleans authentication sessions', {
-  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false
+  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false,
+  timeout: 120_000
 }, async t => {
   const adminPool = new Pool({ connectionString: databaseUrl });
   const schema = 'talentflow_test_' + randomUUID().replaceAll('-', '');
