@@ -20,7 +20,8 @@ const RECRUITER_PASSWORD = 'User-recruiter-password-2026';
 const MANAGER_PASSWORD = 'User-manager-password-2026';
 
 test('PostgreSQL admin user management lists accounts and revokes sessions on deactivation', {
-  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false
+  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false,
+  timeout: 120_000
 }, async t => {
   const adminPool = new Pool({ connectionString: databaseUrl });
   const schema = 'talentflow_user_admin_' + randomUUID().replaceAll('-', '');

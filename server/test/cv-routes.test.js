@@ -235,3 +235,57 @@ test('keeps preview capacity reserved when the client disconnects after upload',
   const afterParsing = await post(url);
   assert.equal(afterParsing.response.status, 200);
 });
+
+
+test('runs malware scanning before PDF parsing', async t => {
+  const calls = [];
+  const url = await startTestServer(t, async () => {
+    calls.push('parse');
+    return { persisted: false };
+  }, {
+    scan: async buffer => {
+      assert.ok(Buffer.isBuffer(buffer));
+      calls.push('scan');
+      return { clean: true };
+    }
+  });
+
+  const result = await post(url);
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(calls, ['scan', 'parse']);
+});
+
+test('fails closed when malware scanning is unavailable', async t => {
+  let previewCalls = 0;
+  const { CvMalwareScanError } = await import('../src/cv-malware-scanner.js');
+  const url = await startTestServer(t, async () => {
+    previewCalls += 1;
+    return { persisted: false };
+  }, {
+    scan: async () => {
+      throw new CvMalwareScanError('CV malware scanner is unavailable.', 503);
+    }
+  });
+
+  const result = await post(url);
+  assert.equal(result.response.status, 503);
+  assert.match(result.payload.error, /scanner is unavailable/i);
+  assert.equal(previewCalls, 0, 'unscanned PDFs must never reach the parser');
+});
+
+test('rejects malware-positive PDFs before parsing', async t => {
+  let previewCalls = 0;
+  const { CvMalwareScanError } = await import('../src/cv-malware-scanner.js');
+  const url = await startTestServer(t, async () => {
+    previewCalls += 1;
+    return { persisted: false };
+  }, {
+    scan: async () => {
+      throw new CvMalwareScanError('The uploaded PDF failed malware scanning.', 422);
+    }
+  });
+
+  const result = await post(url);
+  assert.equal(result.response.status, 422);
+  assert.equal(previewCalls, 0);
+});

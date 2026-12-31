@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { requireRoles } from './auth.js';
+import { scanCvBuffer, CvMalwareScanError } from './cv-malware-scanner.js';
 import {
   createCvPreview,
   CvPreviewError,
@@ -91,6 +92,7 @@ function receiveSinglePdf(req, res, next) {
 
 export function createCvRouter({
   preview = createCvPreview,
+  scan = scanCvBuffer,
   maxConcurrentPreviews = MAX_CONCURRENT_CV_PREVIEWS
 } = {}) {
   const router = Router();
@@ -103,11 +105,15 @@ export function createCvRouter({
     }
 
     try {
+      await scan(req.file.buffer);
       const result = await preview(req.file.buffer);
       if (!res.destroyed && !res.headersSent) {
         return res.json({ preview: result });
       }
     } catch (error) {
+      if (error instanceof CvMalwareScanError) {
+        return res.status(error.status).json({ error: error.message });
+      }
       if (error instanceof CvPreviewError) {
         return res.status(error.status).json({ error: error.message });
       }

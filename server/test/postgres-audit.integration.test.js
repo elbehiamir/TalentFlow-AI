@@ -19,7 +19,8 @@ const ADMIN = {
 const RECRUITER_PASSWORD = 'Audit-recruiter-password-2026';
 
 test('PostgreSQL audit events identify their actor and roll back with recruitment changes', {
-  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false
+  skip: !databaseUrl ? 'Set TEST_DATABASE_URL to a disposable PostgreSQL database.' : false,
+  timeout: 120_000
 }, async t => {
   const adminPool = new Pool({ connectionString: databaseUrl });
   const schema = 'talentflow_audit_' + randomUUID().replaceAll('-', '');
